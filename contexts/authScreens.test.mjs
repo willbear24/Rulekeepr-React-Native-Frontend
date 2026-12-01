@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import test from "node:test";
+import vm from "node:vm";
+
+const require = createRequire(import.meta.url);
+const babel = require("@babel/core");
+
+function renderScreen(path, colorScheme = "light") {
+  const state = [];
+  let stateIndex = 0;
+  let previousUser;
+  let pendingEffect;
+  let destination;
+  const auth = {
+    user: { name: "Test User" },
+    logout() { this.user = null; },
+  };
+  const react = {
+    Fragment: "Fragment",
+    createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+    useContext: () => ({ ...auth, logout: () => auth.logout() }),
+    useState(initial) {
+      const index = stateIndex++;
+      if (!(index in state)) state[index] = initial;
+      return [state[index], (value) => {
+        state[index] = typeof value === "function" ? value(state[index]) : value;
+      }];
+    },
+    useEffect(effect, [user]) {
+      if (user !== previousUser) {
+        previousUser = user;
+        pendingEffect = effect;
+      }
+    },
+  };
+  const native = {
+    StyleSheet: { create: (styles) => styles },
+    Text: "Text",
+    View: "View",
+    ScrollView: "ScrollView",
+    Pressable: "Pressable",
+    TouchableWithoutFeedback: "TouchableWithoutFeedback",
+    Keyboard: { dismiss() {} },
+    useColorScheme: () => colorScheme,
+  };
+  const compiled = babel.transformSync(fs.readFileSync(path, "utf8"), {
+    plugins: ["@babel/plugin-transform-react-jsx", "@babel/plugin-transform-modules-commonjs"],
+  }).code;
+  const exports = {};
+  vm.runInNewContext(compiled, {
+    React: react,
+    exports,
+    require(name) {
+      if (name === "react") return react;
+      if (name === "react-native") return native;
+      if (name === "expo-router") return {
+        Link: "Link",
+        router: { replace: (value) => { destination = value; } },
+        useRouter: () => ({ replace: (value) => { destination = value; } }),
+      };
+      if (name === "@expo/vector-icons") return { Ionicons: "Ionicons" };
+      if (name === "react-native-safe-area-context") return { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) };
+      if (name.includes("/components/")) return name.split("/").at(-1);
+      if (name.includes("/constants/")) return {
+        Colors: { light: { placeholder: "#656565" }, dark: { placeholder: "#9a535c" } },
+      };
+      if (name.includes("/contexts/")) return { UserContext: {} };
+      throw new Error(`Unexpected import: ${name}`);
+    },
+  });
+
+  function render() {
+    stateIndex = 0;
+    const tree = exports.default();
+    if (pendingEffect) {
+      const effect = pendingEffect;
+      pendingEffect = undefined;
+      effect();
+    }
+    return tree;
+  }
+
+  return { render, auth, destination: () => destination };
+}
+
+function find(node, predicate) {
+  if (!node || typeof node !== "object") return undefined;
+  if (predicate(node)) return node;
+  for (const child of node.props?.children ?? []) {
+    const match = find(child, predicate);
+    if (match) return match;
+  }
+}
+
+function logoutButton(tree) {
+  return find(tree, (node) => node.type === "ThemedButton" &&
+    node.props.children.some((child) => child?.props?.children?.includes("Log Out")));
+}
+
+test("registration logout clears fields and opens login", () => {
+  const screen = renderScreen("app/(auth)/register.jsx");
+  let tree = screen.render();
+  for (const label of ["Name", "Email", "Password", "Re-Enter Password"]) {
+    find(tree, (node) => node.type === "ThemedTextInput" && node.props.label === label)
+      .props.onChangeText("test");
+  }
+  tree = screen.render();
+  logoutButton(tree).props.onPress();
+  tree = screen.render();
+  assert.equal(screen.auth.user, null);
+  assert.equal(screen.destination(), "/login");
+  for (const label of ["Name", "Email", "Password", "Re-Enter Password"]) {
+    assert.equal(find(tree, (node) => node.type === "ThemedTextInput" && node.props.label === label).props.value, "");
+  }
+  assert.equal(logoutButton(tree), undefined);
+});
+
+test("registration password toggles are independent and match the current theme", () => {
+  for (const [scheme, color] of [["light", "#656565"], ["dark", "#9a535c"]]) {
+    const screen = renderScreen("app/(auth)/register.jsx", scheme);
+    const input = (tree, label) =>
+      find(tree, (node) => node.type === "ThemedTextInput" && node.props.label === label);
+    const toggle = (field) => field.props.rightElement.type(field.props.rightElement.props);
+    let tree = screen.render();
+    let password = input(tree, "Password");
+    let confirmation = input(tree, "Re-Enter Password");
+    assert.equal(password.props.secureTextEntry, true);
+    assert.equal(confirmation.props.secureTextEntry, true);
+    assert.equal(toggle(password).props.children[0].props.color, color);
+    assert.equal(toggle(password).props.children[1].props.style.color, color);
+    toggle(password).props.onPress();
+    tree = screen.render();
+    password = input(tree, "Password");
+    confirmation = input(tree, "Re-Enter Password");
+    assert.equal(password.props.secureTextEntry, false);
+    assert.equal(confirmation.props.secureTextEntry, true);
+    assert.equal(toggle(password).props.children[0].props.name, "eye-off");
+    assert.equal(toggle(password).props.children[1].props.children[0], "Hide password");
+    toggle(confirmation).props.onPress();
+    toggle(password).props.onPress();
+    tree = screen.render();
+    assert.equal(input(tree, "Password").props.secureTextEntry, true);
+    assert.equal(input(tree, "Re-Enter Password").props.secureTextEntry, false);
+  }
+});
+
+test("login logout clears credentials and hides the signed-in controls", () => {
+  const screen = renderScreen("app/(auth)/login.jsx");
+  let tree = screen.render();
+  for (const label of ["Email", "Password"]) {
+    find(tree, (node) => node.type === "ThemedTextInput" && node.props.label === label)
+      .props.onChangeText("test");
+  }
+  tree = screen.render();
+  logoutButton(tree).props.onPress();
+  screen.render();
+  tree = screen.render();
+  assert.equal(screen.auth.user, null);
+  for (const label of ["Email", "Password"]) {
+    assert.equal(find(tree, (node) => node.type === "ThemedTextInput" && node.props.label === label).props.value, "");
+  }
+  assert.equal(logoutButton(tree), undefined);
+});
