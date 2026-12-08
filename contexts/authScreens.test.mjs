@@ -10,8 +10,9 @@ const babel = require("@babel/core");
 function renderScreen(path, colorScheme = "light", data = {}) {
   const state = [];
   let stateIndex = 0;
-  let previousUser;
-  let pendingEffect;
+  const effectDeps = [];
+  const pendingEffects = [];
+  let effectIndex = 0;
   let destination;
   const alerts = [];
   const auth = {
@@ -31,10 +32,13 @@ function renderScreen(path, colorScheme = "light", data = {}) {
         state[index] = typeof value === "function" ? value(state[index]) : value;
       }];
     },
-    useEffect(effect, [user]) {
-      if (user !== previousUser) {
-        previousUser = user;
-        pendingEffect = effect;
+    useEffect(effect, deps = []) {
+      const index = effectIndex++;
+      const previous = effectDeps[index];
+      const changed = !previous || deps.some((dep, i) => !Object.is(dep, previous[i]));
+      if (changed) {
+        effectDeps[index] = deps;
+        pendingEffects.push(effect);
       }
     },
   };
@@ -51,6 +55,10 @@ function renderScreen(path, colorScheme = "light", data = {}) {
     Image: "Image",
     TextInput: "TextInput",
   };
+  const timers = {
+    setInterval: () => 1,
+    clearInterval() {},
+  };
   const compiled = babel.transformSync(fs.readFileSync(path, "utf8"), {
     plugins: ["@babel/plugin-transform-react-jsx", "@babel/plugin-transform-modules-commonjs"],
   }).code;
@@ -58,6 +66,7 @@ function renderScreen(path, colorScheme = "light", data = {}) {
   vm.runInNewContext(compiled, {
     React: react,
     exports,
+    ...timers,
     require(name) {
       if (name === "react") return react;
       if (name === "react-native") return native;
@@ -78,7 +87,7 @@ function renderScreen(path, colorScheme = "light", data = {}) {
       if (name.includes("/contexts/")) return { UserContext: {} };
       if (name.includes("/hooks/")) return {
         useApiQuery: () => ({ reload() {}, ...(data.query ?? { data: [], error: null, isLoading: false }) }),
-        useApiMutation: () => data.mutation ?? { mutate: async () => {}, error: null },
+        useApiMutation: (mutator) => data.mutations?.[mutator] ?? data.mutation ?? { mutate: async () => {}, error: null },
       };
       if (name.includes("/services/")) return {
         listGames: "listGames",
@@ -86,6 +95,8 @@ function renderScreen(path, colorScheme = "light", data = {}) {
         myGames: "myGames",
         listSessions: "listSessions",
         createSession: "createSession",
+        endSession: "endSession",
+        updateNotes: "updateNotes",
       };
       throw new Error(`Unexpected import: ${name}`);
     },
@@ -93,12 +104,9 @@ function renderScreen(path, colorScheme = "light", data = {}) {
 
   function render() {
     stateIndex = 0;
+    effectIndex = 0;
     const tree = exports.default();
-    if (pendingEffect) {
-      const effect = pendingEffect;
-      pendingEffect = undefined;
-      effect();
-    }
+    for (const effect of pendingEffects.splice(0)) effect();
     return tree;
   }
 
@@ -281,4 +289,80 @@ test("login logout clears credentials and hides the signed-in controls", () => {
     assert.equal(find(tree, (node) => node.type === "ThemedTextInput" && node.props.label === label).props.value, "");
   }
   assert.equal(logoutButton(tree), undefined);
+});
+
+function buttonLabeled(tree, label) {
+  return find(tree, (node) => node.type === "ThemedButton" &&
+    JSON.stringify(node.props.children).includes(label));
+}
+
+const activeSession = {
+  id: "session-1",
+  game_id: "game-1",
+  started_at: "2024-05-01T12:00:00",
+  ended_at: null,
+  notes: "Saved notes",
+};
+const activeGame = { id: "game-1", title: "Catan", image_url: null };
+
+test("play log shows the open session and ends it by id", async () => {
+  const calls = [];
+  const screen = renderScreen("app/(dashboard)/play-log.jsx", "light", {
+    query: { data: { session: activeSession, game: activeGame }, error: null, isLoading: false },
+    mutations: { endSession: { mutate: async (...args) => calls.push(args) } },
+  });
+  let tree = screen.render();
+  assert.ok(JSON.stringify(tree).includes("Catan"));
+  await buttonLabeled(tree, "End Session").props.onPress();
+  assert.deepEqual(calls, [["session-1"]]);
+});
+
+test("play log loads saved notes and saves edits by session id", async () => {
+  const calls = [];
+  const screen = renderScreen("app/(dashboard)/play-log.jsx", "light", {
+    query: { data: { session: activeSession, game: activeGame }, error: null, isLoading: false },
+    mutations: { updateNotes: { mutate: async (...args) => calls.push(args) } },
+  });
+  screen.render();
+  let tree = screen.render();
+  const notesInput = () => find(tree, (node) => node.type === "ThemedTextInput" &&
+    node.props.placeholder === "Add notes about this session...");
+  assert.equal(notesInput().props.value, "Saved notes");
+  notesInput().props.onChangeText("Updated notes");
+  tree = screen.render();
+  await buttonLabeled(tree, "Save Notes").props.onPress();
+  assert.deepEqual(calls, [["session-1", "Updated notes"]]);
+});
+
+test("ending a session saves unsaved notes before ending it", async () => {
+  const calls = [];
+  const screen = renderScreen("app/(dashboard)/play-log.jsx", "light", {
+    query: { data: { session: activeSession, game: activeGame }, error: null, isLoading: false },
+    mutations: {
+      updateNotes: { mutate: async (...args) => calls.push(["updateNotes", ...args]) },
+      endSession: { mutate: async (...args) => calls.push(["endSession", ...args]) },
+    },
+  });
+  let tree = screen.render();
+  find(tree, (node) => node.type === "ThemedTextInput" &&
+    node.props.placeholder === "Add notes about this session...")
+    .props.onChangeText("Typed after load");
+  tree = screen.render();
+  await buttonLabeled(tree, "End Session").props.onPress();
+  assert.deepEqual(calls, [
+    ["updateNotes", "session-1", "Typed after load"],
+    ["endSession", "session-1"],
+  ]);
+});
+
+test("ask passes the active session id to the ask screen", () => {
+  const screen = renderScreen("app/(dashboard)/play-log.jsx", "light", {
+    query: { data: { session: activeSession, game: activeGame }, error: null, isLoading: false },
+  });
+  const tree = screen.render();
+  buttonLabeled(tree, "Ask RuleKeepr").props.onPress();
+  assert.deepEqual(JSON.parse(JSON.stringify(screen.destination())), {
+    pathname: "/ask",
+    params: { sessionId: "session-1" },
+  });
 });
