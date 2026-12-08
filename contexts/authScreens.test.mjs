@@ -61,6 +61,8 @@ function renderScreen(path, colorScheme = "light") {
         useRouter: () => ({ replace: (value) => { destination = value; } }),
       };
       if (name === "@expo/vector-icons") return { Ionicons: "Ionicons" };
+      if (name === "react-native-svg/css") return { LocalSvg: "LocalSvg" };
+      if (name.endsWith(".svg")) return name;
       if (name === "react-native-safe-area-context") return { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) };
       if (name.includes("/components/")) return name.split("/").at(-1);
       if (name.includes("/constants/")) return {
@@ -144,6 +146,36 @@ test("registration password toggles are independent and match the current theme"
     assert.equal(input(tree, "Password").props.secureTextEntry, true);
     assert.equal(input(tree, "Re-Enter Password").props.secureTextEntry, false);
   }
+});
+
+function submitButton(tree) {
+  return find(tree, (node) => node.type === "ThemedButton" && "disabled" in node.props);
+}
+
+test("successful login opens the profile page", async () => {
+  const screen = renderScreen("app/(auth)/login.jsx");
+  screen.auth.login = async () => { screen.auth.user = { name: "Test User" }; };
+  let tree = screen.render();
+  find(tree, (node) => node.type === "ThemedTextInput" && node.props.label === "Email")
+    .props.onChangeText("test@example.com");
+  find(tree, (node) => node.type === "ThemedTextInput" && node.props.label === "Password")
+    .props.onChangeText("secret");
+  tree = screen.render();
+  await submitButton(tree).props.onPress();
+  assert.equal(screen.destination(), "/profile");
+});
+
+test("successful registration opens the profile page", async () => {
+  const screen = renderScreen("app/(auth)/register.jsx");
+  screen.auth.register = async () => { screen.auth.user = { name: "New User" }; };
+  let tree = screen.render();
+  for (const label of ["Name", "Email", "Password", "Re-Enter Password"]) {
+    find(tree, (node) => node.type === "ThemedTextInput" && node.props.label === label)
+      .props.onChangeText("value");
+  }
+  tree = screen.render();
+  await submitButton(tree).props.onPress();
+  assert.equal(screen.destination(), "/profile");
 });
 
 test("login logout clears credentials and hides the signed-in controls", () => {

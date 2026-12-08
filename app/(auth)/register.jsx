@@ -1,4 +1,10 @@
-import { Pressable, ScrollView, StyleSheet, Text, useColorScheme } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useColorScheme,
+} from "react-native";
 import { Link, router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -28,7 +34,9 @@ function PasswordToggle({ visible, onPress, color, label }) {
       }}
     >
       <Ionicons name={visible ? "eye-off" : "eye"} size={20} color={color} />
-      <Text style={{ color }}>{visible ? "Hide password" : "Show password"}</Text>
+      <Text style={{ color }}>
+        {visible ? "Hide password" : "Show password"}
+      </Text>
     </Pressable>
   );
 }
@@ -60,6 +68,7 @@ export default function Register() {
       await register(name.trim(), email.trim(), password);
       setPassword("");
       setConfirmation("");
+      router.replace("/profile");
     } catch (err) {
       setError(err.message || "Registration failed.");
     } finally {
