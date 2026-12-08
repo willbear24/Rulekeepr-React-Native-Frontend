@@ -47,6 +47,7 @@ function renderScreen(path, colorScheme = "light", data = {}) {
     Text: "Text",
     View: "View",
     ScrollView: "ScrollView",
+    Modal: "Modal",
     Pressable: "Pressable",
     TouchableWithoutFeedback: "TouchableWithoutFeedback",
     Keyboard: { dismiss() {} },
@@ -301,6 +302,47 @@ test("gameshelf search filters the shelf by title", () => {
     .props.onChangeText("zzz");
   tree = screen.render();
   assert.deepEqual(titles(), []);
+});
+
+test("gameshelf rating dropdown saves a half-point rating and reloads the shelf", async () => {
+  const rated = [];
+  let reloads = 0;
+  const entry = {
+    game: { id: 1, title: "Camel Up", min_player: 3, max_player: 8, play_time_minutes: "30-45", image_url: null },
+    rating: 2,
+    notes: null,
+    added_at: "2026-12-01T10:00:00",
+  };
+  const screen = renderScreen("app/(dashboard)/gameshelf.jsx", "light", {
+    query: { data: [[entry], []], error: null, isLoading: false, reload: () => { reloads += 1; } },
+    mutation: { mutate: async (...args) => { rated.push(args); }, error: null },
+  });
+  const card = find(screen.render(), (node) => node.props && node.props.entry);
+  find(card.type(card.props), (node) => node.props && node.props.accessibilityLabel === "Rate Camel Up").props.onPress();
+  const tree = screen.render();
+  find(tree, (node) => node.props && node.props.accessibilityLabel === "Rate 4.5 stars").props.onPress();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(rated, [[1, 4.5]]);
+  assert.equal(reloads, 1);
+});
+
+test("gameshelf rating dropdown can clear a rating", async () => {
+  const rated = [];
+  const entry = {
+    game: { id: 1, title: "Camel Up", min_player: 3, max_player: 8, play_time_minutes: "30-45", image_url: null },
+    rating: 4,
+    notes: null,
+    added_at: "2026-12-01T10:00:00",
+  };
+  const screen = renderScreen("app/(dashboard)/gameshelf.jsx", "light", {
+    query: { data: [[entry], []], error: null, isLoading: false, reload() {} },
+    mutation: { mutate: async (...args) => { rated.push(args); }, error: null },
+  });
+  const card = find(screen.render(), (node) => node.props && node.props.entry);
+  find(card.type(card.props), (node) => node.props && node.props.accessibilityLabel === "Rate Camel Up").props.onPress();
+  find(screen.render(), (node) => node.props && node.props.accessibilityLabel === "No rating").props.onPress();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(rated, [[1, null]]);
 });
 
 test("successful login opens the profile page", async () => {

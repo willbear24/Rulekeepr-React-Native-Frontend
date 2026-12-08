@@ -2,6 +2,8 @@ import { useCallback, useMemo, useState } from "react";
 import {
   Alert,
   Image,
+  Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
@@ -18,11 +20,22 @@ import {
   createSession,
   listSessions,
   myGames,
+  updateRating,
 } from "../../services/api_client";
 
 const loadShelf = (token) => Promise.all([myGames(token), listSessions(token)]);
 
 const startSessionForGame = (token, gameId) => createSession(token, gameId);
+
+const rateGameForUser = (token, gameId, rating) =>
+  updateRating(token, gameId, rating);
+
+const RATING_OPTIONS = Array.from(
+  { length: 10.5 },
+  (_, index) => (index + 1) / 2,
+);
+
+const formatRating = (value) => String(value);
 
 function formatPlayers({ min_player: min, max_player: max }) {
   if (min == null && max == null) return "Players: unknown";
@@ -30,7 +43,14 @@ function formatPlayers({ min_player: min, max_player: max }) {
   return `${min}-${max} players`;
 }
 
-const GameShelfCard = ({ entry, sessionCount, onStart, isStarting }) => {
+const GameShelfCard = ({
+  entry,
+  sessionCount,
+  onStart,
+  onRatePress,
+  isStarting,
+  isRating,
+}) => {
   const { game, rating } = entry;
   return (
     <ThemedCard style={styles.gameCard}>
@@ -50,9 +70,22 @@ const GameShelfCard = ({ entry, sessionCount, onStart, isStarting }) => {
           Play time:{" "}
           {game.play_time_minutes ? `${game.play_time_minutes} min` : "unknown"}
         </ThemedText>
-        <ThemedText style={styles.gameDetail}>
-          Rating: {rating == null ? "—" : `${rating} ★`}
-        </ThemedText>
+        <View style={styles.ratingRow}>
+          <ThemedText style={styles.ratingText}>Rating:</ThemedText>
+          <Pressable
+            accessibilityLabel={`Rate ${game.title}`}
+            accessibilityRole="button"
+            disabled={isRating}
+            onPress={() => onRatePress(game)}
+            style={styles.ratingTrigger}
+          >
+            <ThemedText style={styles.ratingText}>
+              {rating == null ? "Not rated" : formatRating(rating)}
+            </ThemedText>
+            <Ionicons name="star" size={16} color="#C98A2B" />
+            <Ionicons name="chevron-down" size={16} color="#555555" />
+          </Pressable>
+        </View>
         <ThemedText style={styles.gameDetail}>
           Sessions Logged: {sessionCount}
         </ThemedText>
@@ -77,6 +110,9 @@ export default function Gameshelf() {
   const { data, error, isLoading, reload } = useApiQuery(loadShelf);
   const { mutate: startSession, isLoading: isStarting } =
     useApiMutation(startSessionForGame);
+  const { mutate: rateGame, isLoading: isRating } =
+    useApiMutation(rateGameForUser);
+  const [ratingGame, setRatingGame] = useState(null);
   const [shelf, sessions] = data ?? [[], []];
   const [search, setSearch] = useState("");
 
@@ -126,6 +162,21 @@ export default function Gameshelf() {
     }
   };
 
+  const handleRate = async (game, rating) => {
+    try {
+      await rateGame(game.id, rating);
+      reload();
+    } catch (err) {
+      Alert.alert("Couldn't save rating", err.message);
+    }
+  };
+
+  const chooseRating = (value) => {
+    const game = ratingGame;
+    setRatingGame(null);
+    handleRate(game, value);
+  };
+
   return (
     <WoodBackground>
       <ScrollView contentContainerStyle={styles.content}>
@@ -169,10 +220,53 @@ export default function Gameshelf() {
             entry={entry}
             sessionCount={sessionCounts[entry.game.id] ?? 0}
             onStart={handleStart}
+            onRatePress={setRatingGame}
             isStarting={isStarting}
+            isRating={isRating}
           />
         ))}
       </ScrollView>
+      <Modal
+        visible={ratingGame != null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRatingGame(null)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setRatingGame(null)}
+        >
+          <ThemedCard style={styles.ratingSheet}>
+            <ThemedText style={styles.ratingSheetTitle}>
+              Rate {ratingGame?.title}
+            </ThemedText>
+            <ScrollView style={styles.ratingList}>
+              <Pressable
+                accessibilityLabel="No rating"
+                onPress={() => chooseRating(null)}
+                style={styles.ratingOption}
+              >
+                <ThemedText style={styles.ratingOptionText}>
+                  No rating
+                </ThemedText>
+              </Pressable>
+              {RATING_OPTIONS.map((value) => (
+                <Pressable
+                  key={value}
+                  accessibilityLabel={`Rate ${formatRating(value)} stars`}
+                  onPress={() => chooseRating(value)}
+                  style={styles.ratingOption}
+                >
+                  <ThemedText style={styles.ratingOptionText}>
+                    {formatRating(value)}
+                  </ThemedText>
+                  <Ionicons name="star" size={16} color="#C98A2B" />
+                </Pressable>
+              ))}
+            </ScrollView>
+          </ThemedCard>
+        </Pressable>
+      </Modal>
     </WoodBackground>
   );
 }
@@ -182,6 +276,57 @@ const styles = StyleSheet.create({
     paddingTop: 20,
     paddingHorizontal: 20,
     paddingBottom: 40,
+  },
+  ratingRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 4,
+    marginBottom: 7,
+  },
+  ratingText: {
+    fontFamily: "AcariSans-Bold",
+    fontSize: 14,
+    color: "#000000",
+  },
+  ratingTrigger: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "rgba(255, 255, 255, 0.55)",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    minHeight: 28,
+  },
+  modalBackdrop: {
+    flex: 1,
+    justifyContent: "center",
+    padding: 24,
+    backgroundColor: "rgba(0, 0, 0, 0.45)",
+  },
+  ratingSheet: {
+    margin: 0,
+    padding: 14,
+    alignItems: "stretch",
+  },
+  ratingSheetTitle: {
+    fontFamily: "AcariSans-Bold",
+    fontSize: 18,
+    marginBottom: 6,
+  },
+  ratingList: {
+    maxHeight: 240,
+  },
+  ratingOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 6,
+  },
+  ratingOptionText: {
+    fontFamily: "AcariSans-Bold",
+    fontSize: 16,
   },
   searchBar: {
     flexDirection: "row",
@@ -216,6 +361,7 @@ const styles = StyleSheet.create({
   },
   gameInfo: {
     flex: 1,
+    minWidth: 0,
     marginLeft: 12,
     alignItems: "flex-start",
     justifyContent: "center",
