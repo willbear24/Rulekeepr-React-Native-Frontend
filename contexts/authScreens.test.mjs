@@ -13,6 +13,7 @@ function renderScreen(path, colorScheme = "light", data = {}) {
   let previousUser;
   let pendingEffect;
   let destination;
+  const alerts = [];
   const auth = {
     user: { name: "Test User" },
     logout() { this.user = null; },
@@ -21,6 +22,8 @@ function renderScreen(path, colorScheme = "light", data = {}) {
     Fragment: "Fragment",
     createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
     useContext: () => ({ ...auth, logout: () => auth.logout() }),
+    useMemo: (factory) => factory(),
+    useCallback: (callback) => callback,
     useState(initial) {
       const index = stateIndex++;
       if (!(index in state)) state[index] = initial;
@@ -44,6 +47,9 @@ function renderScreen(path, colorScheme = "light", data = {}) {
     TouchableWithoutFeedback: "TouchableWithoutFeedback",
     Keyboard: { dismiss() {} },
     useColorScheme: () => colorScheme,
+    Alert: { alert: (...args) => alerts.push(args) },
+    Image: "Image",
+    TextInput: "TextInput",
   };
   const compiled = babel.transformSync(fs.readFileSync(path, "utf8"), {
     plugins: ["@babel/plugin-transform-react-jsx", "@babel/plugin-transform-modules-commonjs"],
@@ -57,8 +63,9 @@ function renderScreen(path, colorScheme = "light", data = {}) {
       if (name === "react-native") return native;
       if (name === "expo-router") return {
         Link: "Link",
-        router: { replace: (value) => { destination = value; } },
-        useRouter: () => ({ replace: (value) => { destination = value; } }),
+        router: { replace: (value) => { destination = value; }, push: (value) => { destination = value; } },
+        useRouter: () => ({ replace: (value) => { destination = value; }, push: (value) => { destination = value; } }),
+        useFocusEffect: () => {},
       };
       if (name === "@expo/vector-icons") return { Ionicons: "Ionicons" };
       if (name === "react-native-svg/css") return { LocalSvg: "LocalSvg" };
@@ -70,12 +77,15 @@ function renderScreen(path, colorScheme = "light", data = {}) {
       };
       if (name.includes("/contexts/")) return { UserContext: {} };
       if (name.includes("/hooks/")) return {
-        useApiQuery: () => data.query ?? { data: [], error: null, isLoading: false },
+        useApiQuery: () => ({ reload() {}, ...(data.query ?? { data: [], error: null, isLoading: false }) }),
         useApiMutation: () => data.mutation ?? { mutate: async () => {}, error: null },
       };
       if (name.includes("/services/")) return {
         listGames: "listGames",
         addToShelf: "addToShelf",
+        myGames: "myGames",
+        listSessions: "listSessions",
+        createSession: "createSession",
       };
       throw new Error(`Unexpected import: ${name}`);
     },
@@ -92,7 +102,7 @@ function renderScreen(path, colorScheme = "light", data = {}) {
     return tree;
   }
 
-  return { render, auth, destination: () => destination };
+  return { render, auth, alerts, destination: () => destination };
 }
 
 function find(node, predicate) {
@@ -185,6 +195,48 @@ test("profile lists catalog games and adds the chosen one to the shelf", () => {
   assert.equal(card.props.title, "Camel Up");
   card.props.onAddToShelf();
   assert.deepEqual(added, [7]);
+});
+
+test("gameshelf starts a session for a shelf game and opens play log", async () => {
+  const started = [];
+  const entry = {
+    game: { id: 1, title: "Camel Up", min_player: 3, max_player: 8, play_time_minutes: "30-45", image_url: null },
+    rating: null,
+    notes: null,
+    added_at: "2026-12-01T10:00:00",
+  };
+  const screen = renderScreen("app/(dashboard)/gameshelf.jsx", "light", {
+    query: { data: [[entry], []], error: null, isLoading: false },
+    mutation: { mutate: async (id) => { started.push(id); }, error: null },
+  });
+  const tree = screen.render();
+  const card = find(tree, (node) => node.props && node.props.entry);
+  const button = find(card.type(card.props), (node) => node.type === "ThemedButton");
+  button.props.onPress();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(started, [1]);
+  assert.equal(screen.destination(), "/play-log");
+});
+
+test("gameshelf blocks a second session while one is already active", async () => {
+  const started = [];
+  const entry = {
+    game: { id: 1, title: "Camel Up", min_player: 3, max_player: 8, play_time_minutes: "30-45", image_url: null },
+    rating: null,
+    notes: null,
+    added_at: "2026-12-01T10:00:00",
+  };
+  const screen = renderScreen("app/(dashboard)/gameshelf.jsx", "light", {
+    query: { data: [[entry], [{ id: 9, game_id: 2, ended_at: null }]], error: null, isLoading: false },
+    mutation: { mutate: async (id) => { started.push(id); }, error: null },
+  });
+  const tree = screen.render();
+  const card = find(tree, (node) => node.props && node.props.entry);
+  const button = find(card.type(card.props), (node) => node.type === "ThemedButton");
+  button.props.onPress();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(started, []);
+  assert.equal(screen.alerts[0][0], "Session in progress");
 });
 
 test("successful login opens the profile page", async () => {

@@ -1,64 +1,111 @@
-import { ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { useCallback, useMemo } from "react";
+import { Alert, Image, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect, useRouter } from "expo-router";
 import ThemedButton from "../../components/ThemedButton";
 import ThemedCard from "../../components/ThemedCard";
 import ThemedText from "../../components/ThemedText";
 import WoodBackground from "../../components/WoodBackground";
+import { useApiMutation, useApiQuery } from "../../hooks/useApi";
+import { createSession, listSessions, myGames } from "../../services/api_client";
 
-const placeholderGames = [
-  {
-    id: "camel-up",
-    title: "Camel Up",
-    players: "3-8 players",
-    playTime: "30-45 min",
-    rating: "4.5",
-    sessions: 4,
-  },
-  {
-    id: "scattergories",
-    title: "Scattergories",
-    players: "2-6 players",
-    playTime: "30-45 min",
-    rating: "3.2",
-    sessions: 2,
-  },
-  {
-    id: "monopoly",
-    title: "Monopoly",
-    players: "3-8 players",
-    playTime: "60-180 min",
-    rating: "4.1",
-    sessions: 4,
-  },
-];
+const loadShelf = (token) => Promise.all([myGames(token), listSessions(token)]);
 
-const GameShelfCard = ({ game }) => (
-  <ThemedCard style={styles.gameCard}>
-    <View style={styles.boxArt} />
-    <View style={styles.gameInfo}>
-      <ThemedText style={styles.gameTitle}>{game.title}</ThemedText>
-      <ThemedText style={styles.gameDetail}>{game.players}</ThemedText>
-      <ThemedText style={styles.gameDetail}>
-        Play time: {game.playTime}
-      </ThemedText>
-      <ThemedText style={styles.gameDetail}>Rating: {game.rating} ★</ThemedText>
-      <ThemedText style={styles.gameDetail}>
-        Sessions Logged: {game.sessions}
-      </ThemedText>
-    </View>
-    <ThemedButton
-      colors={["#6BAE7A", "#4A8F5C"]}
-      onPress={() => {}}
-      style={styles.sessionButton}
-    >
-      <ThemedText title style={styles.sessionButtonText}>
-        Start{"\n"}Session
-      </ThemedText>
-    </ThemedButton>
-  </ThemedCard>
-);
+const startSessionForGame = (token, gameId) => createSession(token, gameId);
+
+function formatPlayers({ min_player: min, max_player: max }) {
+  if (min == null && max == null) return "Players: unknown";
+  if (min == null || max == null || min === max) return `${min ?? max} players`;
+  return `${min}-${max} players`;
+}
+
+const GameShelfCard = ({ entry, sessionCount, onStart, isStarting }) => {
+  const { game, rating } = entry;
+  return (
+    <ThemedCard style={styles.gameCard}>
+      {game.image_url ? (
+        <Image
+          source={{ uri: game.image_url }}
+          style={styles.boxArt}
+          accessibilityLabel={game.title}
+        />
+      ) : (
+        <View style={styles.boxArt} />
+      )}
+      <View style={styles.gameInfo}>
+        <ThemedText style={styles.gameTitle}>{game.title}</ThemedText>
+        <ThemedText style={styles.gameDetail}>{formatPlayers(game)}</ThemedText>
+        <ThemedText style={styles.gameDetail}>
+          Play time:{" "}
+          {game.play_time_minutes ? `${game.play_time_minutes} min` : "unknown"}
+        </ThemedText>
+        <ThemedText style={styles.gameDetail}>
+          Rating: {rating == null ? "—" : `${rating} ★`}
+        </ThemedText>
+        <ThemedText style={styles.gameDetail}>
+          Sessions Logged: {sessionCount}
+        </ThemedText>
+      </View>
+      <ThemedButton
+        colors={["#6BAE7A", "#4A8F5C"]}
+        onPress={() => {
+          if (!isStarting) onStart(game);
+        }}
+        style={styles.sessionButton}
+      >
+        <ThemedText title style={styles.sessionButtonText}>
+          Start{"\n"}Session
+        </ThemedText>
+      </ThemedButton>
+    </ThemedCard>
+  );
+};
 
 export default function Gameshelf() {
+  const router = useRouter();
+  const { data, error, isLoading, reload } = useApiQuery(loadShelf);
+  const { mutate: startSession, isLoading: isStarting } =
+    useApiMutation(startSessionForGame);
+  const [shelf, sessions] = data ?? [[], []];
+
+  const sessionCounts = useMemo(() => {
+    const counts = {};
+    for (const session of sessions) {
+      counts[session.game_id] = (counts[session.game_id] ?? 0) + 1;
+    }
+    return counts;
+  }, [sessions]);
+
+  const activeSession = sessions.find((session) => session.ended_at == null);
+
+  // Refresh counts and the active session each time the tab is shown.
+  useFocusEffect(
+    useCallback(() => {
+      reload();
+    }, [reload])
+  );
+
+  const handleStart = async (game) => {
+    if (activeSession) {
+      Alert.alert(
+        "Session in progress",
+        "End your current session before starting a new one.",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Go to Play Log", onPress: () => router.push("/play-log") },
+        ]
+      );
+      return;
+    }
+
+    try {
+      await startSession(game.id);
+      router.push("/play-log");
+    } catch (err) {
+      Alert.alert("Couldn't start session", err.message);
+    }
+  };
+
   return (
     <WoodBackground>
       <ScrollView contentContainerStyle={styles.content}>
@@ -71,8 +118,27 @@ export default function Gameshelf() {
             style={styles.searchInput}
           />
         </View>
-        {placeholderGames.map((game) => (
-          <GameShelfCard key={game.id} game={game} />
+        {isLoading && !data ? (
+          <ThemedText style={styles.statusText}>Loading your shelf...</ThemedText>
+        ) : null}
+        {error ? (
+          <ThemedText style={styles.statusText}>
+            Couldn't load your shelf: {error.message}
+          </ThemedText>
+        ) : null}
+        {data && shelf.length === 0 ? (
+          <ThemedText style={styles.statusText}>
+            Your shelf is empty. Add games from your Profile.
+          </ThemedText>
+        ) : null}
+        {shelf.map((entry) => (
+          <GameShelfCard
+            key={entry.game.id}
+            entry={entry}
+            sessionCount={sessionCounts[entry.game.id] ?? 0}
+            onStart={handleStart}
+            isStarting={isStarting}
+          />
         ))}
       </ScrollView>
     </WoodBackground>
@@ -136,6 +202,11 @@ const styles = StyleSheet.create({
   },
   sessionButton: {
     marginLeft: 8,
+  },
+  statusText: {
+    fontFamily: "AcariSans-Bold",
+    fontSize: 16,
+    marginBottom: 20,
   },
   sessionButtonText: {
     fontFamily: "AcariSans-Bold",
