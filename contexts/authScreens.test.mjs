@@ -279,6 +279,30 @@ test("gameshelf blocks a second session while one is already active", async () =
   assert.equal(screen.alerts[0][0], "Session in progress");
 });
 
+test("gameshelf search filters the shelf by title", () => {
+  const entry = (id, title) => ({
+    game: { id, title, min_player: 2, max_player: 4, play_time_minutes: "30", image_url: null },
+    rating: null,
+    notes: null,
+    added_at: "2026-12-01T10:00:00",
+  });
+  const screen = renderScreen("app/(dashboard)/gameshelf.jsx", "light", {
+    query: { data: [[entry(1, "Camel Up"), entry(2, "Catan")], []], error: null, isLoading: false },
+  });
+  let tree = screen.render();
+  const titles = () => findAll(tree, (node) => node.props && node.props.entry)
+    .map((card) => card.props.entry.game.title);
+  assert.deepEqual(titles(), ["Camel Up", "Catan"]);
+  find(tree, (node) => node.type === "TextInput" && node.props.placeholder === "Search games...")
+    .props.onChangeText("  CAT ");
+  tree = screen.render();
+  assert.deepEqual(titles(), ["Catan"]);
+  find(tree, (node) => node.type === "TextInput" && node.props.placeholder === "Search games...")
+    .props.onChangeText("zzz");
+  tree = screen.render();
+  assert.deepEqual(titles(), []);
+});
+
 test("successful login opens the profile page", async () => {
   const screen = renderScreen("app/(auth)/login.jsx");
   screen.auth.login = async () => { screen.auth.user = { name: "Test User" }; };

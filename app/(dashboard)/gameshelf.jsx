@@ -1,5 +1,12 @@
-import { useCallback, useMemo } from "react";
-import { Alert, Image, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { useCallback, useMemo, useState } from "react";
+import {
+  Alert,
+  Image,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import ThemedButton from "../../components/ThemedButton";
@@ -7,7 +14,11 @@ import ThemedCard from "../../components/ThemedCard";
 import ThemedText from "../../components/ThemedText";
 import WoodBackground from "../../components/WoodBackground";
 import { useApiMutation, useApiQuery } from "../../hooks/useApi";
-import { createSession, listSessions, myGames } from "../../services/api_client";
+import {
+  createSession,
+  listSessions,
+  myGames,
+} from "../../services/api_client";
 
 const loadShelf = (token) => Promise.all([myGames(token), listSessions(token)]);
 
@@ -67,6 +78,15 @@ export default function Gameshelf() {
   const { mutate: startSession, isLoading: isStarting } =
     useApiMutation(startSessionForGame);
   const [shelf, sessions] = data ?? [[], []];
+  const [search, setSearch] = useState("");
+
+  const visibleShelf = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    if (!needle) return shelf;
+    return shelf.filter((entry) =>
+      entry.game.title.toLowerCase().includes(needle),
+    );
+  }, [shelf, search]);
 
   const sessionCounts = useMemo(() => {
     const counts = {};
@@ -82,7 +102,7 @@ export default function Gameshelf() {
   useFocusEffect(
     useCallback(() => {
       reload();
-    }, [reload])
+    }, [reload]),
   );
 
   const handleStart = async (game) => {
@@ -93,7 +113,7 @@ export default function Gameshelf() {
         [
           { text: "Cancel", style: "cancel" },
           { text: "Go to Play Log", onPress: () => router.push("/play-log") },
-        ]
+        ],
       );
       return;
     }
@@ -116,10 +136,17 @@ export default function Gameshelf() {
             placeholder="Search games..."
             placeholderTextColor="#777777"
             style={styles.searchInput}
+            value={search}
+            onChangeText={setSearch}
+            autoCapitalize="none"
+            autoCorrect={false}
+            clearButtonMode="while-editing"
           />
         </View>
         {isLoading && !data ? (
-          <ThemedText style={styles.statusText}>Loading your shelf...</ThemedText>
+          <ThemedText style={styles.statusText}>
+            Loading your shelf...
+          </ThemedText>
         ) : null}
         {error ? (
           <ThemedText style={styles.statusText}>
@@ -131,7 +158,12 @@ export default function Gameshelf() {
             Your shelf is empty. Add games from your Profile.
           </ThemedText>
         ) : null}
-        {shelf.map((entry) => (
+        {data && shelf.length > 0 && visibleShelf.length === 0 ? (
+          <ThemedText style={styles.statusText}>
+            No games match "{search.trim()}".
+          </ThemedText>
+        ) : null}
+        {visibleShelf.map((entry) => (
           <GameShelfCard
             key={entry.game.id}
             entry={entry}
