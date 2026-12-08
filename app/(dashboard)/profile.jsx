@@ -1,23 +1,20 @@
 import {
   StyleSheet,
-  Text,
   View,
   ScrollView,
-  Pressable,
+  Image,
   useColorScheme,
 } from "react-native";
 
-import { Link, useRouter } from "expo-router";
-
-import ThemedButton from "../../components/ThemedButton";
-import ThemedCard from "../../components/ThemedCard";
 import GameCard from "../../components/GameCard";
+import ThemedCard from "../../components/ThemedCard";
 import ThemedText from "../../components/ThemedText";
 import { Colors } from "../../constants/colors";
 import { UserContext } from "../../contexts/userContext";
 import { useApiMutation, useApiQuery } from "../../hooks/useApi";
-import { addToShelf, listGames } from "../../services/api_client";
-import { useContext, useEffect, useState } from "react";
+import { addToShelf, listGames, myGames } from "../../services/api_client";
+import { loadPlayStats } from "../../services/play_stats";
+import { useContext } from "react";
 import BarChartIcon from "../../assets/img/icons/bar-chart-filled.svg";
 import PlayArrowIcon from "../../assets/img/icons/play-arrow-outline.svg";
 import PlayingCardsIcon from "../../assets/img/icons/playing-cards-outline.svg";
@@ -40,8 +37,13 @@ const styles = StyleSheet.create({
     color: "#000000",
     margin: 10,
   },
+  mostPlayedArt: {
+    width: 60,
+    height: 60,
+    borderRadius: 12,
+    backgroundColor: "#DEDEDE",
+  },
 });
-
 
 const StatCard = ({ Icon, value, label }) => (
   <ThemedCard
@@ -74,6 +76,13 @@ const StatCard = ({ Icon, value, label }) => (
   </ThemedCard>
 );
 
+const EMPTY_STATS = {
+  hours: 0,
+  sessionCount: 0,
+  gameCount: 0,
+  mostPlayed: null,
+};
+
 export default function Profile() {
   const { user } = useContext(UserContext);
   const {
@@ -81,6 +90,13 @@ export default function Profile() {
     error: gamesError,
     isLoading: gamesLoading,
   } = useApiQuery(listGames);
+  const { data: shelf, reload: reloadShelf } = useApiQuery(myGames);
+  const shelfGameIds = new Set((shelf ?? []).map((entry) => entry.game.id));
+  const availableGames = (games ?? []).filter(
+    (game) => !shelfGameIds.has(game.id),
+  );
+  const { data: playStats, error: statsError } = useApiQuery(loadPlayStats);
+  const stats = playStats ?? EMPTY_STATS;
   const { mutate: addGame, error: addError } = useApiMutation(addToShelf);
   const colorScheme = useColorScheme();
   const theme = Colors[colorScheme] ?? Colors.light;
@@ -123,16 +139,27 @@ export default function Profile() {
             title
             style={{ fontFamily: "CalSans_400Regular", fontSize: 50 }}
           >
-            0.0 hrs
+            {stats.hours.toFixed(1)} hrs
           </ThemedText>
         </View>
         <BarChartIcon width="100" height="100" fill={theme.title} />
       </ThemedCard>
       <View style={{ flexDirection: "row" }}>
-        <StatCard Icon={PlayArrowIcon} value="0" label="sessions" />
-        <StatCard Icon={PlayingCardsIcon} value="0" label="games" />
+        <StatCard
+          Icon={PlayArrowIcon}
+          value={String(stats.sessionCount)}
+          label="sessions"
+        />
+        <StatCard
+          Icon={PlayingCardsIcon}
+          value={String(stats.gameCount)}
+          label="games"
+        />
       </View>
       <ThemedText style={styles.sectionHeading}>Most played</ThemedText>
+      {statsError ? (
+        <ThemedText style={styles.statusText}>{statsError.message}</ThemedText>
+      ) : null}
       <ThemedCard
         style={{
           backgroundColor: "#FFFFFF",
@@ -143,14 +170,15 @@ export default function Profile() {
           paddingHorizontal: 30,
         }}
       >
-        <View
-          style={{
-            width: 60,
-            height: 60,
-            borderRadius: 12,
-            backgroundColor: "#DEDEDE",
-          }}
-        />
+        {stats.mostPlayed?.game.image_url ? (
+          <Image
+            source={{ uri: stats.mostPlayed.game.image_url }}
+            style={styles.mostPlayedArt}
+            accessibilityLabel={stats.mostPlayed.game.title}
+          />
+        ) : (
+          <View style={styles.mostPlayedArt} />
+        )}
         <ThemedText
           style={{
             fontFamily: "AcariSans-Bold",
@@ -159,14 +187,14 @@ export default function Profile() {
             marginLeft: 16,
           }}
         >
-          Camel Up: 0.0hrs
+          {stats.mostPlayed
+            ? `${stats.mostPlayed.game.title}: ${(stats.mostPlayed.ms / 3600000).toFixed(1)}hrs`
+            : "No sessions yet"}
         </ThemedText>
       </ThemedCard>
       <ThemedText style={styles.sectionHeading}>Add Games to Shelf</ThemedText>
       {gamesError ? (
-        <ThemedText style={styles.statusText}>
-          {gamesError.message}
-        </ThemedText>
+        <ThemedText style={styles.statusText}>{gamesError.message}</ThemedText>
       ) : null}
       {addError ? (
         <ThemedText style={styles.statusText}>{addError.message}</ThemedText>
@@ -175,12 +203,12 @@ export default function Profile() {
         <ThemedText style={styles.statusText}>Loading games...</ThemedText>
       ) : null}
       <View style={styles.gameGrid}>
-        {(games ?? []).map((game) => (
+        {availableGames.map((game) => (
           <GameCard
             key={game.id}
             title={game.title}
             imageUrl={game.image_url}
-            onAddToShelf={() => addGame(game.id).catch(() => {})}
+            onAddToShelf={() => addGame(game.id).then(reloadShelf, () => {})}
           />
         ))}
       </View>

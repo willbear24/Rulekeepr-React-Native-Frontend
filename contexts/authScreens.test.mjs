@@ -86,7 +86,13 @@ function renderScreen(path, colorScheme = "light", data = {}) {
       };
       if (name.includes("/contexts/")) return { UserContext: {} };
       if (name.includes("/hooks/")) return {
-        useApiQuery: () => ({ reload() {}, ...(data.query ?? { data: [], error: null, isLoading: false }) }),
+        useApiQuery: (fetcher) => {
+          const key = typeof fetcher === "string" ? fetcher : fetcher.name;
+          return {
+            reload() {},
+            ...(data.queries?.[key] ?? data.query ?? { data: null, error: null, isLoading: false }),
+          };
+        },
         useApiMutation: (mutator) => data.mutations?.[mutator] ?? data.mutation ?? { mutate: async () => {}, error: null },
       };
       if (name.includes("/services/")) return {
@@ -97,6 +103,7 @@ function renderScreen(path, colorScheme = "light", data = {}) {
         createSession: "createSession",
         endSession: "endSession",
         updateNotes: "updateNotes",
+        loadPlayStats: "loadPlayStats",
       };
       throw new Error(`Unexpected import: ${name}`);
     },
@@ -195,7 +202,9 @@ test("profile greets the signed-in user by name", () => {
 test("profile lists catalog games and adds the chosen one to the shelf", () => {
   const added = [];
   const screen = renderScreen("app/(dashboard)/profile.jsx", "light", {
-    query: { data: [{ id: 7, title: "Camel Up" }], error: null, isLoading: false },
+    queries: {
+      listGames: { data: [{ id: 7, title: "Camel Up" }], error: null, isLoading: false },
+    },
     mutation: { mutate: async (id) => { added.push(id); }, error: null },
   });
   const tree = screen.render();
@@ -204,6 +213,29 @@ test("profile lists catalog games and adds the chosen one to the shelf", () => {
   card.props.onAddToShelf();
   assert.deepEqual(added, [7]);
 });
+
+test("profile shows play totals and the most played game", () => {
+  const screen = renderScreen("app/(dashboard)/profile.jsx", "light", {
+    queries: {
+      loadPlayStats: {
+        data: {
+          hours: 2.5,
+          sessionCount: 4,
+          gameCount: 2,
+          mostPlayed: { game: { id: 7, title: "Catan", image_url: null }, ms: 5400000 },
+        },
+        error: null,
+        isLoading: false,
+      },
+    },
+  });
+  const tree = screen.render();
+  const text = JSON.stringify(tree);
+  assert.ok(text.includes('"2.5"') && text.includes('" hrs"'));
+  assert.ok(text.includes("Catan: 1.5hrs"));
+  assert.ok(text.includes("sessions"));
+});
+
 
 test("gameshelf starts a session for a shelf game and opens play log", async () => {
   const started = [];
@@ -366,3 +398,41 @@ test("ask passes the active session id to the ask screen", () => {
     params: { sessionId: "session-1" },
   });
 });
+
+test("profile hides catalog games already on the shelf and reloads it after adding", async () => {
+  const added = [];
+  let shelfReloads = 0;
+  const screen = renderScreen("app/(dashboard)/profile.jsx", "light", {
+    queries: {
+      listGames: {
+        data: [{ id: 7, title: "Camel Up" }, { id: 8, title: "Catan" }],
+        error: null,
+        isLoading: false,
+      },
+      myGames: {
+        data: [{ game: { id: 7, title: "Camel Up" }, notes: null, rating: null, added_at: "" }],
+        error: null,
+        isLoading: false,
+        reload: () => { shelfReloads += 1; },
+      },
+    },
+    mutation: { mutate: async (id) => { added.push(id); }, error: null },
+  });
+  const tree = screen.render();
+  const titles = findAll(tree, (node) => node.type === "GameCard").map((card) => card.props.title);
+  assert.deepEqual(titles, ["Catan"]);
+  await find(tree, (node) => node.type === "GameCard").props.onAddToShelf();
+  assert.deepEqual(added, [8]);
+  assert.equal(shelfReloads, 1);
+});
+
+function findAll(node, predicate, found = []) {
+  if (!node || typeof node !== "object") return found;
+  if (Array.isArray(node)) {
+    for (const child of node) findAll(child, predicate, found);
+    return found;
+  }
+  if (predicate(node)) found.push(node);
+  for (const child of node.props?.children ?? []) findAll(child, predicate, found);
+  return found;
+}
