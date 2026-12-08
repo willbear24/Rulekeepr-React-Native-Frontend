@@ -15,6 +15,8 @@ import GameCard from "../../components/GameCard";
 import ThemedText from "../../components/ThemedText";
 import { Colors } from "../../constants/colors";
 import { UserContext } from "../../contexts/userContext";
+import { useApiMutation, useApiQuery } from "../../hooks/useApi";
+import { addToShelf, listGames } from "../../services/api_client";
 import { useContext, useEffect, useState } from "react";
 import BarChartIcon from "../../assets/img/icons/bar-chart-filled.svg";
 import PlayArrowIcon from "../../assets/img/icons/play-arrow-outline.svg";
@@ -32,16 +34,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
   },
+  statusText: {
+    fontFamily: "AcariSans-Bold",
+    fontSize: 16,
+    color: "#000000",
+    margin: 10,
+  },
 });
 
-const placeholderGames = [
-  "Camel Up",
-  "Settlers of Catan",
-  "Ticket to Ride",
-  "Wingspan",
-  "Azul",
-  "Splendor",
-];
 
 const StatCard = ({ Icon, value, label }) => (
   <ThemedCard
@@ -76,6 +76,12 @@ const StatCard = ({ Icon, value, label }) => (
 
 export default function Profile() {
   const { user } = useContext(UserContext);
+  const {
+    data: games,
+    error: gamesError,
+    isLoading: gamesLoading,
+  } = useApiQuery(listGames);
+  const { mutate: addGame, error: addError } = useApiMutation(addToShelf);
   const colorScheme = useColorScheme();
   const theme = Colors[colorScheme] ?? Colors.light;
 
@@ -157,9 +163,25 @@ export default function Profile() {
         </ThemedText>
       </ThemedCard>
       <ThemedText style={styles.sectionHeading}>Add Games to Shelf</ThemedText>
+      {gamesError ? (
+        <ThemedText style={styles.statusText}>
+          {gamesError.message}
+        </ThemedText>
+      ) : null}
+      {addError ? (
+        <ThemedText style={styles.statusText}>{addError.message}</ThemedText>
+      ) : null}
+      {gamesLoading ? (
+        <ThemedText style={styles.statusText}>Loading games...</ThemedText>
+      ) : null}
       <View style={styles.gameGrid}>
-        {placeholderGames.map((game) => (
-          <GameCard key={game} title={game} onAddToShelf={() => {}} />
+        {(games ?? []).map((game) => (
+          <GameCard
+            key={game.id}
+            title={game.title}
+            imageUrl={game.image_url}
+            onAddToShelf={() => addGame(game.id).catch(() => {})}
+          />
         ))}
       </View>
     </ScrollView>

@@ -1,11 +1,19 @@
-import { StyleSheet, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 import ThemedButton from "./ThemedButton";
 import ThemedText from "./ThemedText";
 
-function GameCard({ title, onAddToShelf }) {
+function GameCard({ title, imageUrl, onAddToShelf }) {
   return (
     <View style={styles.container}>
-      <View style={styles.boxArt} />
+      {imageUrl ? (
+        <Image
+          source={{ uri: imageUrl }}
+          style={styles.boxArt}
+          accessibilityLabel={title}
+        />
+      ) : (
+        <View style={[styles.boxArt, styles.boxArtPlaceholder]} />
+      )}
       <ThemedText
         numberOfLines={2}
         adjustsFontSizeToFit
@@ -37,6 +45,8 @@ const styles = StyleSheet.create({
     width: 110,
     height: 110,
     borderRadius: 12,
+  },
+  boxArtPlaceholder: {
     backgroundColor: "#DEDEDE",
   },
   title: {

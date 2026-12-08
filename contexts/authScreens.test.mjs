@@ -7,7 +7,7 @@ import vm from "node:vm";
 const require = createRequire(import.meta.url);
 const babel = require("@babel/core");
 
-function renderScreen(path, colorScheme = "light") {
+function renderScreen(path, colorScheme = "light", data = {}) {
   const state = [];
   let stateIndex = 0;
   let previousUser;
@@ -69,6 +69,14 @@ function renderScreen(path, colorScheme = "light") {
         Colors: { light: { placeholder: "#656565" }, dark: { placeholder: "#9a535c" } },
       };
       if (name.includes("/contexts/")) return { UserContext: {} };
+      if (name.includes("/hooks/")) return {
+        useApiQuery: () => data.query ?? { data: [], error: null, isLoading: false },
+        useApiMutation: () => data.mutation ?? { mutate: async () => {}, error: null },
+      };
+      if (name.includes("/services/")) return {
+        listGames: "listGames",
+        addToShelf: "addToShelf",
+      };
       throw new Error(`Unexpected import: ${name}`);
     },
   });
@@ -89,6 +97,13 @@ function renderScreen(path, colorScheme = "light") {
 
 function find(node, predicate) {
   if (!node || typeof node !== "object") return undefined;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const match = find(child, predicate);
+      if (match) return match;
+    }
+    return undefined;
+  }
   if (predicate(node)) return node;
   for (const child of node.props?.children ?? []) {
     const match = find(child, predicate);
@@ -157,6 +172,19 @@ test("profile greets the signed-in user by name", () => {
   const tree = screen.render();
   const greeting = find(tree, (node) => node.type === "ThemedText");
   assert.deepEqual(greeting.props.children, ["Welcome back, ", "Test User", "!"]);
+});
+
+test("profile lists catalog games and adds the chosen one to the shelf", () => {
+  const added = [];
+  const screen = renderScreen("app/(dashboard)/profile.jsx", "light", {
+    query: { data: [{ id: 7, title: "Camel Up" }], error: null, isLoading: false },
+    mutation: { mutate: async (id) => { added.push(id); }, error: null },
+  });
+  const tree = screen.render();
+  const card = find(tree, (node) => node.type === "GameCard");
+  assert.equal(card.props.title, "Camel Up");
+  card.props.onAddToShelf();
+  assert.deepEqual(added, [7]);
 });
 
 test("successful login opens the profile page", async () => {
