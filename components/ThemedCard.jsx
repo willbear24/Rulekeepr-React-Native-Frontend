@@ -22,5 +22,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     margin: 20,
+    boxShadow: "0px 4px 12px 0px rgba(0, 0, 0, 0.15)",
   },
 });

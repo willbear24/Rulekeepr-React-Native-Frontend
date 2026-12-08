@@ -2,7 +2,12 @@ import { Pressable, StyleSheet } from "react-native";
 import { Colors } from "../constants/colors";
 import { LinearGradient } from "expo-linear-gradient";
 
-function ThemedButton({ children, style, ...props }) {
+function ThemedButton({
+  children,
+  style,
+  colors = ["#6699CC", "#3773B1"],
+  ...props
+}) {
   return (
     <Pressable
       style={({ pressed }) => [
@@ -12,13 +17,7 @@ function ThemedButton({ children, style, ...props }) {
       ]}
       {...props}
     >
-      <LinearGradient
-        // Gradient colors from start to end
-        colors={["#6699CC", "#3773B1"]}
-        // Optional: makes the gradient horizontal (left to right)
-
-        style={styles.gradient}
-      >
+      <LinearGradient colors={colors} style={styles.gradient}>
         {children}
       </LinearGradient>
     </Pressable>
@@ -30,6 +29,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   gradient: {
+    flex: 1,
     padding: 18,
     borderRadius: 9,
     alignItems: "center",

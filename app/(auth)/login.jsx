@@ -10,7 +10,6 @@ import {
 } from "react-native";
 import { Link, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { LocalSvg } from "react-native-svg/css";
 
 import ThemedButton from "../../components/ThemedButton";
 import ThemedTextInput from "../../components/ThemedTextInput";
@@ -30,7 +29,6 @@ const Login = () => {
   const [submitting, setSubmitting] = useState(false);
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
   const router = useRouter();
-  const [isFocused, setIsFocused] = useState(false);
 
   const colorScheme = useColorScheme();
   const theme = Colors[colorScheme] ?? Colors.light;
@@ -144,7 +142,6 @@ const Login = () => {
                 </Pressable>
               }
             />
-          
 
             <View style={styles.accountOptions}>
               <View style={styles.rememberOption}>

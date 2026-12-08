@@ -4,7 +4,6 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import { Colors } from "../constants/colors";
-import React from "react";
 
 const ThemedView = ({ style, safe = false, ...props }) => {
   const colorScheme = useColorScheme();

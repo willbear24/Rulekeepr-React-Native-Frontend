@@ -1,8 +1,9 @@
-import { useColorScheme, DynamicColorIOS } from "react-native";
+import { useColorScheme, DynamicColorIOS, View } from "react-native";
 import { NativeTabs } from "expo-router/native-tabs";
 
 import { Colors } from "../../constants/colors";
 import UserOnly from "../../components/auth/UserOnly";
+import AppHeader from "../../components/AppHeader";
 
 export default function DashboardLayout() {
   const colorScheme = useColorScheme();
@@ -18,7 +19,9 @@ export default function DashboardLayout() {
 
   return (
     <UserOnly>
-      <NativeTabs tintColor={tint} labelStyle={{ color: labelColor }}>
+      <View style={{ flex: 1 }}>
+        <AppHeader />
+        <NativeTabs tintColor={tint} labelStyle={{ color: labelColor }}>
         <NativeTabs.Trigger name="profile">
           <NativeTabs.Trigger.Label>Profile</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon
@@ -44,7 +47,8 @@ export default function DashboardLayout() {
           <NativeTabs.Trigger.Label>Play Log</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon sf="square.and.pencil" md="edit" />
         </NativeTabs.Trigger>
-      </NativeTabs>
+        </NativeTabs>
+      </View>
     </UserOnly>
   );
 }

@@ -152,6 +152,13 @@ function submitButton(tree) {
   return find(tree, (node) => node.type === "ThemedButton" && "disabled" in node.props);
 }
 
+test("profile greets the signed-in user by name", () => {
+  const screen = renderScreen("app/(dashboard)/profile.jsx");
+  const tree = screen.render();
+  const greeting = find(tree, (node) => node.type === "ThemedText");
+  assert.deepEqual(greeting.props.children, ["Welcome back, ", "Test User", "!"]);
+});
+
 test("successful login opens the profile page", async () => {
   const screen = renderScreen("app/(auth)/login.jsx");
   screen.auth.login = async () => { screen.auth.user = { name: "Test User" }; };
