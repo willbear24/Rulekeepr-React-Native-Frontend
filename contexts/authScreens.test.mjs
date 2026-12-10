@@ -233,7 +233,7 @@ test("profile shows play totals and the most played game", () => {
   const tree = screen.render();
   const text = JSON.stringify(tree);
   assert.ok(text.includes('"2.5"') && text.includes('" hrs"'));
-  assert.ok(text.includes("Catan: 1.5hrs"));
+  assert.ok(text.includes("Catan") && text.includes("1.5 hrs"));
   assert.ok(text.includes("sessions"));
 });
 

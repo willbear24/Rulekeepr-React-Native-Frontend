@@ -39,11 +39,12 @@ const styles = StyleSheet.create({
     margin: 10,
   },
   mostPlayedArt: {
-    width: 60,
-    height: 60,
-    borderRadius: 12,
+    width: 120,
+    height: 120,
+    borderRadius: 16,
     backgroundColor: "#DEDEDE",
   },
+
 });
 
 const StatCard = ({ Icon, value, label }) => (
@@ -194,18 +195,40 @@ export default function Profile() {
         ) : (
           <View style={styles.mostPlayedArt} />
         )}
-        <ThemedText
-          style={{
-            fontFamily: "AcariSans-Bold",
-            fontSize: 30,
-            color: "#000000",
-            marginLeft: 16,
-          }}
-        >
-          {stats.mostPlayed
-            ? `${stats.mostPlayed.game.title}: ${(stats.mostPlayed.ms / 3600000).toFixed(1)}hrs`
-            : "No sessions yet"}
-        </ThemedText>
+        <View style={{ flex: 1, marginLeft: 16 }}>
+          {stats.mostPlayed ? (
+            <>
+              <ThemedText
+                style={{
+                  fontFamily: "AcariSans-Bold",
+                  fontSize: 40,
+                  color: "#000000",
+                }}
+              >
+                {stats.mostPlayed.game.title}
+              </ThemedText>
+              <ThemedText
+                style={{
+                  fontFamily: "CalSans_400Regular",
+                  fontSize: 36,
+                  color: "#000000",
+                }}
+              >
+                {`${(stats.mostPlayed.ms / 3600000).toFixed(1)} hrs`}
+              </ThemedText>
+            </>
+          ) : (
+            <ThemedText
+              style={{
+                fontFamily: "AcariSans-Bold",
+                fontSize: 30,
+                color: "#000000",
+              }}
+            >
+              No sessions yet
+            </ThemedText>
+          )}
+        </View>
       </ThemedCard>
       <ThemedText style={styles.sectionHeading}>Add Games to Shelf</ThemedText>
       {gamesError ? (
