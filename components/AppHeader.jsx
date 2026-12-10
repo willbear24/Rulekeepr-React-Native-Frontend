@@ -37,6 +37,12 @@ const styles = StyleSheet.create({
   header: {
     justifyContent: "center",
     paddingHorizontal: 20,
+    zIndex: 1,
+    elevation: 20,
+    shadowColor: "#622222",
+    shadowOffset: { width: 0, height: 15 },
+    shadowOpacity: 0.2,
+    shadowRadius: 7,
   },
   brand: {
     flexDirection: "row",

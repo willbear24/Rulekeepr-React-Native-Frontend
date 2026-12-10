@@ -14,7 +14,8 @@ import { UserContext } from "../../contexts/userContext";
 import { useApiMutation, useApiQuery } from "../../hooks/useApi";
 import { addToShelf, listGames, myGames } from "../../services/api_client";
 import { loadPlayStats } from "../../services/play_stats";
-import { useContext } from "react";
+import { useCallback, useContext } from "react";
+import { useFocusEffect } from "expo-router";
 import BarChartIcon from "../../assets/img/icons/bar-chart-filled.svg";
 import PlayArrowIcon from "../../assets/img/icons/play-arrow-outline.svg";
 import PlayingCardsIcon from "../../assets/img/icons/playing-cards-outline.svg";
@@ -89,17 +90,31 @@ export default function Profile() {
     data: games,
     error: gamesError,
     isLoading: gamesLoading,
+    reload: reloadGames,
   } = useApiQuery(listGames);
   const { data: shelf, reload: reloadShelf } = useApiQuery(myGames);
   const shelfGameIds = new Set((shelf ?? []).map((entry) => entry.game.id));
   const availableGames = (games ?? []).filter(
     (game) => !shelfGameIds.has(game.id),
   );
-  const { data: playStats, error: statsError } = useApiQuery(loadPlayStats);
+  const {
+    data: playStats,
+    error: statsError,
+    reload: reloadStats,
+  } = useApiQuery(loadPlayStats);
   const stats = playStats ?? EMPTY_STATS;
   const { mutate: addGame, error: addError } = useApiMutation(addToShelf);
   const colorScheme = useColorScheme();
   const theme = Colors[colorScheme] ?? Colors.light;
+
+  // Tabs stay mounted, so refresh whenever Profile is shown to pick up shelf changes.
+  useFocusEffect(
+    useCallback(() => {
+      reloadGames();
+      reloadShelf();
+      reloadStats();
+    }, [reloadGames, reloadShelf, reloadStats]),
+  );
 
   return (
     <ScrollView

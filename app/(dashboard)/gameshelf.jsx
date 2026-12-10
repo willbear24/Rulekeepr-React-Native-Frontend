@@ -20,12 +20,15 @@ import {
   createSession,
   listSessions,
   myGames,
+  removeFromShelf,
   updateRating,
 } from "../../services/api_client";
 
 const loadShelf = (token) => Promise.all([myGames(token), listSessions(token)]);
 
 const startSessionForGame = (token, gameId) => createSession(token, gameId);
+
+const removeGameForUser = (token, gameId) => removeFromShelf(token, gameId);
 
 const rateGameForUser = (token, gameId, rating) =>
   updateRating(token, gameId, rating);
@@ -47,8 +50,10 @@ const GameShelfCard = ({
   entry,
   sessionCount,
   onStart,
+  onRemove,
   onRatePress,
   isStarting,
+  isRemoving,
   isRating,
 }) => {
   const { game, rating } = entry;
@@ -90,17 +95,30 @@ const GameShelfCard = ({
           Sessions Logged: {sessionCount}
         </ThemedText>
       </View>
-      <ThemedButton
-        colors={["#6BAE7A", "#4A8F5C"]}
-        onPress={() => {
-          if (!isStarting) onStart(game);
-        }}
-        style={styles.sessionButton}
-      >
-        <ThemedText title style={styles.sessionButtonText}>
-          Start{"\n"}Session
-        </ThemedText>
-      </ThemedButton>
+      <View style={styles.actionColumn}>
+        <ThemedButton
+          colors={["#6BAE7A", "#4A8F5C"]}
+          onPress={() => {
+            if (!isStarting) onStart(game);
+          }}
+          style={styles.actionButton}
+        >
+          <ThemedText title style={styles.sessionButtonText}>
+            Start{"\n"}Session
+          </ThemedText>
+        </ThemedButton>
+        <ThemedButton
+          colors={["#C4525D", "#A23E48"]}
+          onPress={() => {
+            if (!isRemoving) onRemove(game);
+          }}
+          style={styles.actionButton}
+        >
+          <ThemedText title style={styles.sessionButtonText}>
+            Remove{"\n"}from Shelf
+          </ThemedText>
+        </ThemedButton>
+      </View>
     </ThemedCard>
   );
 };
@@ -112,6 +130,8 @@ export default function Gameshelf() {
     useApiMutation(startSessionForGame);
   const { mutate: rateGame, isLoading: isRating } =
     useApiMutation(rateGameForUser);
+  const { mutate: removeGame, isLoading: isRemoving } =
+    useApiMutation(removeGameForUser);
   const [ratingGame, setRatingGame] = useState(null);
   const [shelf, sessions] = data ?? [[], []];
   const [search, setSearch] = useState("");
@@ -160,6 +180,32 @@ export default function Gameshelf() {
     } catch (err) {
       Alert.alert("Couldn't start session", err.message);
     }
+  };
+
+  const handleRemove = (game) => {
+    const endsActiveSession = activeSession?.game_id === game.id;
+    Alert.alert(
+      `Remove ${game.title}?`,
+      "This removes the game from your shelf and permanently deletes all of your play sessions for it." +
+        (endsActiveSession
+          ? " Your session in progress for this game will be deleted too."
+          : ""),
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Remove",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await removeGame(game.id);
+              reload();
+            } catch (err) {
+              Alert.alert("Couldn't remove game", err.message);
+            }
+          },
+        },
+      ],
+    );
   };
 
   const handleRate = async (game, rating) => {
@@ -220,8 +266,10 @@ export default function Gameshelf() {
             entry={entry}
             sessionCount={sessionCounts[entry.game.id] ?? 0}
             onStart={handleStart}
+            onRemove={handleRemove}
             onRatePress={setRatingGame}
             isStarting={isStarting}
+            isRemoving={isRemoving}
             isRating={isRating}
           />
         ))}
@@ -378,8 +426,14 @@ const styles = StyleSheet.create({
     color: "#000000",
     marginBottom: 7,
   },
-  sessionButton: {
+  actionColumn: {
+    width: 80,
     marginLeft: 8,
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  actionButton: {
+    width: "100%",
   },
   statusText: {
     fontFamily: "AcariSans-Bold",

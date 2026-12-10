@@ -20,7 +20,7 @@ const ThemedTextInput = ({
           padding: 20,
           borderRadius: 9,
         },
-        rightElement && { flex: 1, minWidth: 0 },
+        { flex: 1, minWidth: 0 },
         style,
       ]}
       accessibilityLabel={label}
@@ -28,8 +28,6 @@ const ThemedTextInput = ({
       {...props}
     />
   );
-
-  if (!label && !rightElement) return input;
 
   return (
     <View style={containerStyle}>
@@ -41,7 +39,6 @@ const ThemedTextInput = ({
           style={{
             flexDirection: "row",
             alignItems: "center",
-            justifyContent: "space-between",
             backgroundColor: theme.uiBackground,
             borderRadius: 9,
           }}
