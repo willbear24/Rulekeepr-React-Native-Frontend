@@ -8,21 +8,22 @@ import {
   Pressable,
   StyleSheet,
   View,
-  useColorScheme,
 } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ThemedButton from "../../components/ThemedButton";
+import ThemedCard from "../../components/ThemedCard";
 import ThemedText from "../../components/ThemedText";
 import ThemedTextInput from "../../components/ThemedTextInput";
 import WoodBackground from "../../components/WoodBackground";
-import { Colors } from "../../constants/colors";
 import RuleKeeprLogo from "../../assets/img/RuleKeepr_logo.svg";
 import { useApiMutation, useApiQuery } from "../../hooks/useApi";
 import {
   askQuestion,
   endSession,
+  listGames,
   listSessions,
 } from "../../services/api_client";
 
@@ -63,10 +64,19 @@ function SourceList({ sources }) {
   );
 }
 
-// Returns the id of the running session, or null if none is active.
-const loadActiveSessionId = async (token) => {
-  const sessions = await listSessions(token);
-  return sessions.find((item) => item.ended_at == null)?.id ?? null;
+// Returns the session id to ask about (the route's, or the running one) and its game title.
+const loadAskSession = async (token, routeSessionId) => {
+  const [sessions, games] = await Promise.all([
+    listSessions(token),
+    listGames(token),
+  ]);
+  const sessionId =
+    routeSessionId ??
+    sessions.find((item) => item.ended_at == null)?.id ??
+    null;
+  const gameId = sessions.find((item) => item.id === sessionId)?.game_id;
+  const title = games.find((item) => item.id === gameId)?.title ?? null;
+  return { sessionId, title };
 };
 
 // Shown as the last bubble while the answer is being generated.
@@ -112,9 +122,17 @@ function MessageBubble({ message }) {
 export default function Ask() {
   const { sessionId: routeSessionId } = useLocalSearchParams();
   // Opened from Play Log, the session comes in as a param; from the tab, look up the running one.
-  const { data: activeSessionId, reload: reloadActiveSession } =
-    useApiQuery(loadActiveSessionId);
-  const sessionId = routeSessionId ?? activeSessionId;
+  const {
+    data: askSession,
+    isLoading: isLoadingSession,
+    reload: reloadActiveSession,
+  } = useApiQuery(
+    (token) => loadAskSession(token, routeSessionId),
+    [routeSessionId],
+  );
+  const sessionId = askSession?.sessionId ?? null;
+  const gameTitle = askSession?.title ?? null;
+  const hasNoSession = !sessionId && !isLoadingSession;
   const router = useRouter();
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
@@ -124,8 +142,6 @@ export default function Ask() {
   const { mutate: finishSession, isLoading: isEnding } =
     useApiMutation(endSession);
   const insets = useSafeAreaInsets();
-  const colorScheme = useColorScheme();
-  const theme = Colors[colorScheme] ?? Colors.light;
 
   const addMessage = (role, text, sources = []) => {
     setMessages((previous) => [
@@ -137,17 +153,9 @@ export default function Ask() {
   // Shows the question, sends it for the session, then shows the answer or the error.
   const handleSend = async () => {
     const text = draft.trim();
-    if (!text || isLoading) return;
+    if (!text || isLoading || !sessionId) return;
     setDraft("");
     addMessage("user", text);
-
-    if (!sessionId) {
-      addMessage(
-        "assistant",
-        "Start a session from Play Log to ask questions.",
-      );
-      return;
-    }
 
     try {
       const question = await sendQuestion(sessionId, text);
@@ -182,72 +190,95 @@ export default function Ask() {
         style={styles.container}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <FlatList
-          ref={listRef}
-          data={isLoading ? [...messages, THINKING_MESSAGE] : messages}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => <MessageBubble message={item} />}
-          contentContainerStyle={styles.list}
-          onContentSizeChange={() => listRef.current?.scrollToEnd()}
-        />
-        <View
-          style={[
-            styles.inputRow,
-            {
-              backgroundColor: theme.navBackground,
-              paddingBottom: insets.bottom + TAB_BAR_CLEARANCE,
-            },
-          ]}
-        >
-          <View style={styles.controlRow}>
-            <ThemedTextInput
-              accessibilityLabel="Question"
-              placeholder="Ask about the rules"
-              value={draft}
-              onChangeText={setDraft}
-              containerStyle={styles.input}
-            />
-            <ThemedButton
-              colors={["#204f82", "#0e3055"]}
-              onPress={handleSend}
-              style={styles.sendButton}
-            >
-              <ThemedText title style={styles.sendButtonText}>
-                Send
+        {hasNoSession ? (
+          <View style={styles.emptyState}>
+            <ThemedCard style={styles.emptyCard}>
+              <ThemedText style={styles.emptyText}>
+                No active sessions right now. Start one from your Gameshelf,
+                then click "Ask Rulekeepr" to chat!
               </ThemedText>
-            </ThemedButton>
+            </ThemedCard>
           </View>
-          <Pressable
-            onPress={() => setIsHintOpen((open) => !open)}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: isHintOpen }}
-            style={styles.hintToggle}
-          >
-            <ThemedText style={styles.hintToggleText}>How to ask</ThemedText>
-            <Ionicons
-              name={isHintOpen ? "chevron-up" : "chevron-down"}
-              size={16}
-              color="#ffffff"
-            />
-          </Pressable>
-          {isHintOpen && (
-            <ThemedText style={styles.bubbleText}>
-              Ask a question about an active game session! Don't have an active
-              session? Start one from your Gameshelf and then ask RuleKeepr.
-            </ThemedText>
-          )}
-          {sessionId ? (
-            <ThemedButton
-              colors={["#E06B73", "#B8414A"]}
-              onPress={handleEnd}
-              style={styles.endButton}
-            >
-              <ThemedText title style={styles.endButtonText}>
-                End Session
+        ) : (
+          <>
+            {gameTitle ? (
+              <ThemedText style={styles.askingText}>
+                Asking about {gameTitle}
               </ThemedText>
-            </ThemedButton>
-          ) : null}
-        </View>
+            ) : null}
+            <FlatList
+              ref={listRef}
+              data={isLoading ? [...messages, THINKING_MESSAGE] : messages}
+              keyExtractor={(item) => item.id}
+              renderItem={({ item }) => <MessageBubble message={item} />}
+              contentContainerStyle={styles.list}
+              onContentSizeChange={() => listRef.current?.scrollToEnd()}
+            />
+            <View style={styles.inputShadow}>
+              <LinearGradient
+                colors={["#6699CC", "#3773B1"]}
+                style={[
+                  styles.inputRow,
+                  {
+                    paddingBottom: insets.bottom + TAB_BAR_CLEARANCE,
+                  },
+                ]}
+              >
+                <View style={styles.controlRow}>
+                  <ThemedTextInput
+                    accessibilityLabel="Question"
+                    placeholder="Ask about the rules"
+                    value={draft}
+                    onChangeText={setDraft}
+                    containerStyle={styles.input}
+                  />
+                  <ThemedButton
+                    colors={["#204f82", "#0e3055"]}
+                    onPress={handleSend}
+                    style={styles.sendButton}
+                  >
+                    <ThemedText title style={styles.sendButtonText}>
+                      Send
+                    </ThemedText>
+                  </ThemedButton>
+                </View>
+                <Pressable
+                  onPress={() => setIsHintOpen((open) => !open)}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: isHintOpen }}
+                  style={styles.hintToggle}
+                >
+                  <ThemedText style={styles.hintToggleText}>
+                    How to ask
+                  </ThemedText>
+                  <Ionicons
+                    name={isHintOpen ? "chevron-up" : "chevron-down"}
+                    size={16}
+                    color="#ffffff"
+                  />
+                </Pressable>
+                {isHintOpen && (
+                  <ThemedText style={styles.bubbleText}>
+                    Ask a question about an active game session! Don't have an
+                    active session? Start one from your Gameshelf and then ask
+                    RuleKeepr.
+                  </ThemedText>
+                )}
+                {sessionId ? (
+                  <ThemedButton
+                    colors={["#E06B73", "#B8414A"]}
+                    onPress={handleEnd}
+                    style={styles.endButton}
+                  >
+                    <ThemedText title style={styles.endButtonText}>
+                      End Session
+                    </ThemedText>
+                  </ThemedButton>
+                ) : null}
+              </LinearGradient>
+            </View>
+          </>
+        )}
       </KeyboardAvoidingView>
     </WoodBackground>
   );
@@ -256,6 +287,22 @@ export default function Ask() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  emptyState: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+    marginBottom: 100,
+  },
+  emptyText: {
+    fontFamily: "AcariSans-Bold",
+    fontSize: 28,
+    lineHeight: 36,
+    textAlign: "center",
+  },
+  emptyCard: {
+    backgroundColor: "rgba(255, 255, 255, 0.6)",
   },
   list: {
     padding: 20,
@@ -288,6 +335,12 @@ const styles = StyleSheet.create({
   assistantBubble: {
     alignSelf: "flex-start",
     backgroundColor: "#A23E48",
+  },
+  askingText: {
+    fontFamily: "AcariSans-Bold",
+    fontSize: 14,
+    paddingHorizontal: 20,
+    paddingTop: 12,
   },
   bubbleText: {
     fontFamily: "AcariSans-Bold",
@@ -326,6 +379,15 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: "#ffffff",
     marginTop: 2,
+  },
+  inputShadow: {
+    backgroundColor: "#6699CC",
+    zIndex: 1,
+    elevation: 20,
+    shadowColor: "#622222",
+    shadowOffset: { width: 0, height: -15 },
+    shadowOpacity: 0.2,
+    shadowRadius: 7,
   },
   inputRow: {
     gap: 8,

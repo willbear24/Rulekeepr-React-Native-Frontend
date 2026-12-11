@@ -1,4 +1,5 @@
 import {
+  Alert,
   StyleSheet,
   View,
   ScrollView,
@@ -7,12 +8,19 @@ import {
 } from "react-native";
 
 import GameCard from "../../components/GameCard";
+import ThemedButton from "../../components/ThemedButton";
 import ThemedCard from "../../components/ThemedCard";
 import ThemedText from "../../components/ThemedText";
 import { Colors } from "../../constants/colors";
 import { UserContext } from "../../contexts/userContext";
 import { useApiMutation, useApiQuery } from "../../hooks/useApi";
-import { addToShelf, listGames, myGames } from "../../services/api_client";
+import {
+  addToShelf,
+  endSession,
+  listGames,
+  listSessions,
+  myGames,
+} from "../../services/api_client";
 import { loadPlayStats } from "../../services/play_stats";
 import { useCallback, useContext } from "react";
 import { useFocusEffect } from "expo-router";
@@ -44,7 +52,14 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     backgroundColor: "#DEDEDE",
   },
-
+  logoutButton: {
+    margin: 10,
+  },
+  logoutText: {
+    fontFamily: "AcariSans-Bold",
+    fontSize: 20,
+    color: "#FFFFFF",
+  },
 });
 
 const StatCard = ({ Icon, value, label }) => (
@@ -86,7 +101,7 @@ const EMPTY_STATS = {
 };
 
 export default function Profile() {
-  const { user } = useContext(UserContext);
+  const { user, token, logout } = useContext(UserContext);
   const {
     data: games,
     error: gamesError,
@@ -107,6 +122,52 @@ export default function Profile() {
   const { mutate: addGame, error: addError } = useApiMutation(addToShelf);
   const colorScheme = useColorScheme();
   const theme = Colors[colorScheme] ?? Colors.light;
+
+  async function confirmLogout() {
+    let active = [];
+    try {
+      const sessions = await listSessions(token);
+      active = sessions.filter((item) => item.ended_at == null);
+    } catch (err) {
+      Alert.alert("Couldn't log out", err.message);
+      return;
+    }
+
+    if (active.length === 0) {
+      Alert.alert(
+        "Log out?",
+        "You'll need to sign in again to use RuleKeepr.",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Log Out", style: "destructive", onPress: logout },
+        ],
+      );
+      return;
+    }
+
+    Alert.alert(
+      "Active session",
+      "You currently have a game session active which will be ended upon logging out. Log out?",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "End session and log out",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              for (const session of active) {
+                await endSession(token, session.id);
+              }
+            } catch (err) {
+              Alert.alert("Couldn't end session", err.message);
+              return;
+            }
+            logout();
+          },
+        },
+      ],
+    );
+  }
 
   // Tabs stay mounted, so refresh whenever Profile is shown to pick up shelf changes.
   useFocusEffect(
@@ -250,6 +311,15 @@ export default function Profile() {
           />
         ))}
       </View>
+      <ThemedButton
+        colors={["#E06B73", "#B8414A"]}
+        style={styles.logoutButton}
+        onPress={confirmLogout}
+      >
+        <ThemedText title style={styles.logoutText}>
+          Log Out
+        </ThemedText>
+      </ThemedButton>
     </ScrollView>
   );
 }

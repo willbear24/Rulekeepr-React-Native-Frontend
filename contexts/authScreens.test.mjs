@@ -406,7 +406,7 @@ const activeGame = { id: "game-1", title: "Catan", image_url: null };
 test("play log shows the open session and ends it by id", async () => {
   const calls = [];
   const screen = renderScreen("app/(dashboard)/play-log.jsx", "light", {
-    query: { data: { session: activeSession, game: activeGame }, error: null, isLoading: false },
+    query: { data: { active: [{ session: activeSession, game: activeGame }], finished: [] }, error: null, isLoading: false },
     mutations: { endSession: { mutate: async (...args) => calls.push(args) } },
   });
   let tree = screen.render();
@@ -418,7 +418,7 @@ test("play log shows the open session and ends it by id", async () => {
 test("play log loads saved notes and saves edits by session id", async () => {
   const calls = [];
   const screen = renderScreen("app/(dashboard)/play-log.jsx", "light", {
-    query: { data: { session: activeSession, game: activeGame }, error: null, isLoading: false },
+    query: { data: { active: [{ session: activeSession, game: activeGame }], finished: [] }, error: null, isLoading: false },
     mutations: { updateNotes: { mutate: async (...args) => calls.push(args) } },
   });
   screen.render();
@@ -435,7 +435,7 @@ test("play log loads saved notes and saves edits by session id", async () => {
 test("ending a session saves unsaved notes before ending it", async () => {
   const calls = [];
   const screen = renderScreen("app/(dashboard)/play-log.jsx", "light", {
-    query: { data: { session: activeSession, game: activeGame }, error: null, isLoading: false },
+    query: { data: { active: [{ session: activeSession, game: activeGame }], finished: [] }, error: null, isLoading: false },
     mutations: {
       updateNotes: { mutate: async (...args) => calls.push(["updateNotes", ...args]) },
       endSession: { mutate: async (...args) => calls.push(["endSession", ...args]) },
@@ -455,7 +455,7 @@ test("ending a session saves unsaved notes before ending it", async () => {
 
 test("ask passes the active session id to the ask screen", () => {
   const screen = renderScreen("app/(dashboard)/play-log.jsx", "light", {
-    query: { data: { session: activeSession, game: activeGame }, error: null, isLoading: false },
+    query: { data: { active: [{ session: activeSession, game: activeGame }], finished: [] }, error: null, isLoading: false },
   });
   const tree = screen.render();
   buttonLabeled(tree, "Ask RuleKeepr").props.onPress();
@@ -463,6 +463,27 @@ test("ask passes the active session id to the ask screen", () => {
     pathname: "/ask",
     params: { sessionId: "session-1" },
   });
+});
+
+test("play log counts finished sessions and shows their total time", () => {
+  const finishedSession = {
+    id: "session-2",
+    game_id: "game-1",
+    started_at: "2024-05-01T12:00:00",
+    ended_at: "2024-05-01T13:30:00",
+    notes: null,
+  };
+  const screen = renderScreen("app/(dashboard)/play-log.jsx", "light", {
+    query: { data: { active: [], finished: [{ session: finishedSession, game: activeGame }] }, error: null, isLoading: false },
+  });
+  let tree = screen.render();
+  assert.ok(JSON.stringify(tree).includes("Finished (1)") && JSON.stringify(tree).includes("In Progress (0)"));
+  find(tree, (node) => node.type === "Pressable" && JSON.stringify(node.props.children).includes("Finished"))
+    .props.onPress();
+  tree = screen.render();
+  const card = find(tree, (node) => node.type?.name === "FinishedSessionCard");
+  assert.equal(card.props.session.id, "session-2");
+  assert.equal(card.props.game.title, "Catan");
 });
 
 test("profile hides catalog games already on the shelf and reloads it after adding", async () => {
